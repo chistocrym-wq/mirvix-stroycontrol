@@ -167,4 +167,146 @@ if(!CONFIG.release){$('cb-result').textContent='Форма заполнена к
 if(!CONFIG.apiBase||!CONFIG.privacyUrl){$('cb-result').textContent='Отправка недоступна. Позвоните +7 960 253-79-79.';return;}callbackPending=true;$('cb-send').disabled=true;try{const r=await fetch(CONFIG.apiBase+'/callback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(12000)});const j=await r.json();if(!r.ok||j.accepted!==true)throw Error('Отправка не подтверждена');$('callback-form').reset();$('cb-result').textContent='Заявка принята. Мы свяжемся с вами в рабочие дни с 08:00 до 20:00.';}catch(e){$('cb-result').textContent='Не удалось подтвердить отправку. Данные остались в форме. Попробуйте позже или позвоните +7 960 253-79-79.';}finally{callbackPending=false;$('cb-send').disabled=false;}});
 
 </script>
+<script>
+(function () {
+  'use strict';
+  const dialog = document.getElementById('mira-dialog');
+  const form = document.getElementById('chat-form');
+  const field = document.getElementById('chat-input');
+  const send = document.getElementById('send');
+  if (!dialog || !form || !field || !send || document.getElementById('mira-mic')) return;
+  const mic = document.createElement('button');
+  mic.id = 'mira-mic';
+  mic.type = 'button';
+  mic.className = 'mira-mic';
+  mic.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>';
+  form.insertBefore(mic, send);
+  const note = document.createElement('p');
+  note.id = 'mira-voice-note';
+  note.className = 'mira-voice-note';
+  note.setAttribute('role', 'status');
+  note.setAttribute('aria-live', 'polite');
+  form.after(note);
+  mic.setAttribute('aria-describedby', note.id);
+  const css = document.createElement('style');
+  css.textContent = '.chat-form #mira-mic{flex:0 0 44px;width:44px;min-height:44px;padding:0;display:grid;place-items:center;color:#5821a5;background:#f0e9fa;border:1px solid #d7c6e1;border-radius:13px}.chat-form #mira-mic[aria-pressed="true"]{color:#a32237;background:#ffedf0;border-color:#d4687b}.chat-form #mira-mic:focus-visible{outline:2px solid #5821ed;outline-offset:2px}.mira-voice-note{margin:0;padding:0 16px 12px;font-size:12px;line-height:1.35;color:#5e5370;overflow-wrap:anywhere}.mira-voice-note:empty{display:none}@media(max-width:390px){.chat-form{gap:6px;padding-left:10px;padding-right:10px}.chat-form #send{padding-left:10px;padding-right:10px}}';
+  document.head.append(css);
+  const C = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const options = {langs:['ru-RU'],processLocally:true};
+  let phase = 'idle', sequence = 0, recognition = null, installReady = false, timer = null;
+  const fallback = 'Локальная диктовка на русском недоступна в этом браузере. Введите вопрос с клавиатуры.';
+  function show(text) { note.textContent = text; }
+  function state(next) {
+    phase = next;
+    const active = next === 'starting' || next === 'listening' || next === 'stopping';
+    mic.setAttribute('aria-pressed', String(active));
+    const label = active ? 'Остановить диктовку' : next === 'installing' ? 'Загрузка русского языка' : installReady ? 'Установить русский язык для диктовки' : 'Надиктовать вопрос';
+    mic.setAttribute('aria-label', label);
+    mic.title = label;
+  }
+  function clearTimer() { if (timer !== null) { clearTimeout(timer); timer = null; } }
+  function cancel() {
+    sequence++;
+    clearTimer();
+    const old = recognition;
+    recognition = null;
+    state('idle');
+    if (old) { try { old.abort(); } catch (_) {} }
+  }
+  function reset() { installReady = false; cancel(); show(''); }
+  function errorText(code) {
+    if (code === 'not-allowed' || code === 'service-not-allowed') return 'Доступ к микрофону или распознаванию запрещён. Проверьте разрешения браузера или введите текст.';
+    if (code === 'audio-capture') return 'Микрофон недоступен. Проверьте подключение и разрешения.';
+    if (code === 'no-speech') return 'Не удалось услышать речь. Попробуйте снова.';
+    if (code === 'language-not-supported') return fallback;
+    return 'Не удалось распознать речь. Попробуйте снова или введите вопрос вручную.';
+  }
+  function startLocal(token) {
+    if (token !== sequence || !dialog.open || send.disabled) { cancel(); return; }
+    let rec;
+    try {
+      rec = new C();
+      if (!('processLocally' in rec)) { cancel(); show(fallback); return; }
+      rec.processLocally = true;
+      if (rec.processLocally !== true) { cancel(); show(fallback); return; }
+      rec.lang = 'ru-RU'; rec.continuous = true; rec.interimResults = false;
+    } catch (_) { cancel(); show(fallback); return; }
+    recognition = rec;
+    let gotText = false;
+    const seen = new Set();
+    const current = () => token === sequence && recognition === rec && dialog.open;
+    rec.onstart = () => {
+      if (!current()) return;
+      clearTimer(); state('listening');
+      show('Слушаю… говорите. Нажмите микрофон ещё раз, чтобы остановить.');
+      timer = setTimeout(() => stop(), 45000);
+    };
+    rec.onresult = event => {
+      if (!current()) return;
+      const chunks = [];
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (result.isFinal && !seen.has(i)) { seen.add(i); chunks.push(String(result[0].transcript || '').trim()); }
+      }
+      const speech = chunks.filter(Boolean).join(' ');
+      if (!speech) return;
+      const existing = field.value;
+      const joined = existing + (existing && !/\s$/.test(existing) ? ' ' : '') + speech;
+      field.value = joined.slice(0, field.maxLength > 0 ? field.maxLength : 600);
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+      gotText = true;
+      if (joined.length > field.value.length) { show('Достигнут предел длины вопроса.'); stop(); }
+    };
+    rec.onerror = event => { if (current()) { cancel(); show(errorText(event.error)); } };
+    rec.onend = () => {
+      if (!current()) return;
+      clearTimer(); recognition = null; state('idle');
+      show(gotText ? 'Текст готов. Проверьте его и нажмите «Отправить».' : 'Диктовка завершена. Можно повторить или ввести вопрос вручную.');
+      if (dialog.open) field.focus();
+    };
+    state('starting'); show('Разрешите доступ к микрофону, если браузер запросит его.');
+    try { rec.start(); if (phase === 'starting') timer = setTimeout(() => { if (current()) { cancel(); show('Микрофон не запустился. Проверьте разрешения браузера.'); } }, 20000); }
+    catch (_) { cancel(); show('Не удалось включить микрофон. Проверьте разрешения браузера.'); }
+  }
+  function stop() {
+    if (!recognition) { reset(); return; }
+    if (phase === 'starting') { reset(); return; }
+    if (phase === 'stopping') return;
+    clearTimer(); state('stopping'); show('Завершаю диктовку…');
+    try { recognition.stop(); if (phase === 'stopping') timer = setTimeout(() => { cancel(); show('Диктовка завершена. Проверьте текст.'); }, 3000); }
+    catch (_) { cancel(); show('Диктовка остановлена.'); }
+  }
+  mic.addEventListener('click', async () => {
+    if (phase === 'starting' || phase === 'listening' || phase === 'stopping') { stop(); return; }
+    if (phase === 'checking' || phase === 'installing') return;
+    if (send.disabled) { show('Дождитесь ответа Миры.'); return; }
+    if (!window.isSecureContext || !C || typeof C.available !== 'function') { show(fallback); return; }
+    const token = ++sequence;
+    if (installReady) {
+      installReady = false; state('installing'); show('Загружается языковой пакет. Это разовая загрузка браузера.');
+      try {
+        const ok = await C.install(options);
+        if (token !== sequence || !dialog.open) return;
+        state('idle'); show(ok ? 'Русский язык установлен. Нажмите микрофон для диктовки.' : 'Не удалось установить русский язык. Введите текст или повторите попытку.');
+      } catch (_) { if (token === sequence) { state('idle'); show('Не удалось установить русский язык. Введите текст или повторите попытку.'); } }
+      return;
+    }
+    state('checking'); show('Проверяю локальное распознавание…');
+    try {
+      const status = await C.available(options);
+      if (token !== sequence || !dialog.open) return;
+      if (status === 'available') { startLocal(token); return; }
+      if (status === 'downloadable' && typeof C.install === 'function') { installReady = true; state('idle'); show('Для диктовки нужно один раз загрузить русский язык. Нажмите микрофон ещё раз, чтобы установить.'); return; }
+      state('idle'); show(status === 'downloading' ? 'Русский язык загружается. Попробуйте после завершения загрузки.' : fallback);
+    } catch (_) { if (token === sequence) { state('idle'); show(fallback); } }
+  });
+  form.addEventListener('submit', reset, true);
+  dialog.addEventListener('click', event => { if (event.target.closest('[data-close], .chat-suggestions button')) reset(); }, true);
+  dialog.addEventListener('close', reset);
+  dialog.addEventListener('cancel', reset);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) reset(); });
+  window.addEventListener('pagehide', reset);
+  state('idle');
+})();
+</script>
 </body></html>
