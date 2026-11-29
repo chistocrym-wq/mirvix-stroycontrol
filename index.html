@@ -122,14 +122,15 @@ const isHTTP=/^https?:$/.test(location.protocol);
 function showNotice(title,message){$('notice-title').textContent=title;$('notice-text').textContent=message;if(!notice.open)notice.showModal();}
 function appendBubble(text,kind){const b=document.createElement('div');b.className='bubble '+kind;b.textContent=text;log.append(b);log.scrollTop=log.scrollHeight;return b;}
 function openMira(){if(!chat.open)chat.showModal();input.focus();}
+function draftQuestion(question){if(pending||typeof question!=='string'||!question.trim())return;input.value=question.slice(0,input.maxLength>0?input.maxLength:600);input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();input.setSelectionRange(input.value.length,input.value.length);}
 function applyConfig(cfg){if(!cfg||typeof cfg!=='object')return;CONFIG.release=cfg.release===true;CONFIG.routes.app=cfg.appUrl||'';CONFIG.telegramUrl=cfg.telegramUrl||'';CONFIG.privacyUrl=cfg.privacyUrl||'';CONFIG.apiBase=cfg.api===true?'/api/public':'';configReady=true;
 if(CONFIG.telegramUrl){$('telegram-contact').href=CONFIG.telegramUrl;$('telegram-contact').hidden=false;}
 if(CONFIG.privacyUrl){for(const id of ['privacy-link','callback-privacy']){$(id).href=CONFIG.privacyUrl;$(id).hidden=false;}}
 if(CONFIG.release){$('preview-ribbon').hidden=true;$('callback-mode').textContent="Оставьте контактные данные, и наш специалист свяжется с вами в рабочее время.";$('consent-text').textContent='Согласен на обработку персональных данных для обратного звонка';$('cb-send').textContent='Заказать обратный звонок';}}
 if(isHTTP)fetch('/api/public/config',{cache:'no-store',signal:AbortSignal.timeout(3000)}).then(r=>r.ok?r.json():null).then(applyConfig).catch(()=>{});
 $('mira-launch').addEventListener('click',openMira);for(const b of document.querySelectorAll('[data-mira]'))b.addEventListener('click',openMira);
-async function ask(message){if(pending||!message.trim())return;pending=true;send.disabled=true;input.value='';appendBubble(message,'user');const wait=appendBubble('Ищу ответ в базе знаний…','system');let result;try{if(CONFIG.apiBase){const r=await fetch(CONFIG.apiBase+'/mira/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message}),signal:AbortSignal.timeout(9000)});if(!r.ok)throw Error('Ответ недоступен');result=await r.json();if(typeof result.answer!=='string')throw Error('Неверный ответ');}else result=resolve(message,KB);wait.remove();appendBubble((!CONFIG.release&&result.answer_status==='knowledge_base'?'Условия планируемого запуска. ':'')+result.answer,'assistant');if(result.suggestions?.length){const d=document.createElement('div');d.className='chat-suggestions';for(const s of result.suggestions){const b=document.createElement('button');b.type='button';b.textContent=s.question;b.onclick=()=>ask(s.question);d.append(b);}log.append(d);}log.scrollTop=log.scrollHeight;}catch(e){wait.textContent="Не удалось получить ответ. Попробуйте ещё раз или свяжитесь с нами по телефону +7 960 253-79-79.";input.value=message;}finally{pending=false;send.disabled=false;if(chat.open)input.focus();}}
-$('chat-form').addEventListener('submit',e=>{e.preventDefault();ask(input.value.trim());});for(const b of document.querySelectorAll('[data-question]'))b.addEventListener('click',()=>ask(b.dataset.question));
+async function ask(message){if(pending||!message.trim())return;pending=true;send.disabled=true;input.value='';appendBubble(message,'user');const wait=appendBubble('Ищу ответ в базе знаний…','system');let result;try{if(CONFIG.apiBase){const r=await fetch(CONFIG.apiBase+'/mira/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message}),signal:AbortSignal.timeout(9000)});if(!r.ok)throw Error('Ответ недоступен');result=await r.json();if(typeof result.answer!=='string')throw Error('Неверный ответ');}else result=resolve(message,KB);wait.remove();appendBubble((!CONFIG.release&&result.answer_status==='knowledge_base'?'Условия планируемого запуска. ':'')+result.answer,'assistant');if(result.suggestions?.length){const d=document.createElement('div');d.className='chat-suggestions';for(const s of result.suggestions){const b=document.createElement('button');b.type='button';b.textContent=s.question;b.onclick=()=>draftQuestion(s.question);d.append(b);}log.append(d);}log.scrollTop=log.scrollHeight;}catch(e){wait.textContent="Не удалось получить ответ. Попробуйте ещё раз или свяжитесь с нами по телефону +7 960 253-79-79.";input.value=message;}finally{pending=false;send.disabled=false;if(chat.open)input.focus();}}
+$('chat-form').addEventListener('submit',e=>{e.preventDefault();ask(input.value.trim());});for(const b of document.querySelectorAll('[data-question]'))b.addEventListener('click',()=>draftQuestion(b.dataset.question));
 for(const b of document.querySelectorAll('[data-close]'))b.addEventListener('click',()=>b.closest('dialog').close());for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}});
 for(const el of document.querySelectorAll('[data-route="app"]'))el.addEventListener('click',()=>{if(CONFIG.release&&CONFIG.routes.app){location.assign(CONFIG.routes.app);return;}showNotice('Открыть приложение','Адрес личного кабинета ещё не подключён к этой версии сайта. После проверки приложения кнопка откроет его. Для консультации: +7 960 253-79-79.');});
 $('help').addEventListener('click',()=>{$('faq').scrollIntoView({behavior:'smooth'});location.hash='faq';});
@@ -168,10 +169,10 @@ if(!CONFIG.apiBase||!CONFIG.privacyUrl){$('cb-result').textContent='Отправ
   const css = document.createElement('style');
   css.textContent = '.chat-form #mira-mic{flex:0 0 44px;width:44px;min-height:44px;padding:0;display:grid;place-items:center;color:#5821a5;background:#f0e9fa;border:1px solid #d7c6e1;border-radius:13px}.chat-form #mira-mic[aria-pressed="true"]{color:#a32237;background:#ffedf0;border-color:#d4687b}.chat-form #mira-mic:focus-visible{outline:2px solid #5821ed;outline-offset:2px}.mira-voice-note{margin:0;padding:0 16px 12px;font-size:12px;line-height:1.35;color:#5e5370;overflow-wrap:anywhere}.mira-voice-note:empty{display:none}@media(max-width:390px){.chat-form{gap:6px;padding-left:10px;padding-right:10px}.chat-form #send{padding-left:10px;padding-right:10px}}';
   document.head.append(css);
-  const C = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const C = [window.SpeechRecognition, window.webkitSpeechRecognition].find(c => c && typeof c.available === 'function');
   const options = {langs:['ru-RU'],processLocally:true};
   let phase = 'idle', sequence = 0, recognition = null, installReady = false, timer = null;
-  const fallback = 'Локальная диктовка на русском недоступна в этом браузере. Введите вопрос с клавиатуры.';
+  const fallback = 'В этом браузере локальная диктовка на русском недоступна. Серверный голосовой ввод пока не подключён. Введите вопрос вручную.';
   function show(text) { note.textContent = text; }
   function state(next) {
     phase = next;
@@ -180,6 +181,7 @@ if(!CONFIG.apiBase||!CONFIG.privacyUrl){$('cb-result').textContent='Отправ
     const label = active ? 'Остановить диктовку' : next === 'installing' ? 'Загрузка русского языка' : installReady ? 'Установить русский язык для диктовки' : 'Надиктовать вопрос';
     mic.setAttribute('aria-label', label);
     mic.title = label;
+    mic.setAttribute('aria-busy', String(next === 'checking' || next === 'installing'));
   }
   function clearTimer() { if (timer !== null) { clearTimeout(timer); timer = null; } }
   function cancel() {
@@ -255,27 +257,30 @@ if(!CONFIG.apiBase||!CONFIG.privacyUrl){$('cb-result').textContent='Отправ
   }
   mic.addEventListener('click', async () => {
     if (phase === 'starting' || phase === 'listening' || phase === 'stopping') { stop(); return; }
-    if (phase === 'checking' || phase === 'installing') return;
+    if (phase === 'checking' || phase === 'installing') { cancel(); show('Проверка прервана. Нажмите микрофон, чтобы проверить снова. Загрузка пакета браузером может продолжаться.'); return; }
     if (send.disabled) { show('Дождитесь ответа Миры.'); return; }
     if (!window.isSecureContext || !C || typeof C.available !== 'function') { show(fallback); return; }
     const token = ++sequence;
     if (installReady) {
       installReady = false; state('installing'); show('Загружается языковой пакет. Это разовая загрузка браузера.');
+      timer = setTimeout(() => { if (token === sequence) { cancel(); show('Не удалось подтвердить установку русского языка. Нажмите микрофон, чтобы проверить статус.'); } }, 60000);
       try {
         const ok = await C.install(options);
         if (token !== sequence || !dialog.open) return;
-        state('idle'); show(ok ? 'Русский язык установлен. Нажмите микрофон для диктовки.' : 'Не удалось установить русский язык. Введите текст или повторите попытку.');
-      } catch (_) { if (token === sequence) { state('idle'); show('Не удалось установить русский язык. Введите текст или повторите попытку.'); } }
+        clearTimer(); state('idle'); show(ok ? 'Русский язык установлен. Нажмите микрофон для диктовки.' : 'Не удалось установить русский язык. Введите текст или повторите попытку.');
+      } catch (_) { if (token === sequence) { clearTimer(); state('idle'); show('Не удалось установить русский язык. Введите текст или повторите попытку.'); } }
       return;
     }
     state('checking'); show('Проверяю локальное распознавание…');
+    timer = setTimeout(() => { if (token === sequence) { cancel(); show('Браузер не ответил на проверку диктовки. Нажмите микрофон ещё раз или введите вопрос вручную.'); } }, 8000);
     try {
       const status = await C.available(options);
       if (token !== sequence || !dialog.open) return;
+      clearTimer();
       if (status === 'available') { startLocal(token); return; }
       if (status === 'downloadable' && typeof C.install === 'function') { installReady = true; state('idle'); show('Для диктовки нужно один раз загрузить русский язык. Нажмите микрофон ещё раз, чтобы установить.'); return; }
-      state('idle'); show(status === 'downloading' ? 'Русский язык загружается. Попробуйте после завершения загрузки.' : fallback);
-    } catch (_) { if (token === sequence) { state('idle'); show(fallback); } }
+      state('idle'); show(status === 'downloading' ? 'Браузер загружает русский язык. Процент загрузки недоступен. Нажмите микрофон повторно, чтобы проверить статус. Если загрузка не завершается, введите вопрос вручную.' : fallback);
+    } catch (_) { if (token === sequence) { clearTimer(); state('idle'); show(fallback); } }
   });
   form.addEventListener('submit', reset, true);
   dialog.addEventListener('click', event => { if (event.target.closest('[data-close], .chat-suggestions button')) reset(); }, true);
