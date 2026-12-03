@@ -108,6 +108,7 @@ dialog{border:1px solid #d9c6ee;border-radius:24px;padding:0;width:min(470px,cal
 
 Готова проконсультировать вас прямо сейчас.</div></div>
 <div class="chat-suggestions" aria-label="Примеры вопросов"><button type="button" data-question="Как составить смету ремонта?">Как составить смету ремонта?</button><button type="button" data-question="Можно проверить готовую смету?">Можно проверить готовую смету?</button><button type="button" data-question="Мира сравнит цены работ в Санкт-Петербурге?">Мира сравнит цены работ в Санкт-Петербурге?</button><button type="button" data-question="Как контролировать ремонт?">Как контролировать ремонт?</button><button type="button" data-question="Сколько стоит приложение?">Сколько стоит приложение?</button><button type="button" data-question="Что бесплатно для прорабов?">Что бесплатно для прорабов?</button><button type="button" data-question="Как работают камеры?">Как работают камеры?</button><button type="button" data-question="Как контролируются материалы?">Как контролируются материалы?</button><button type="button" data-question="Как подключиться?">Как подключиться?</button></div><form class="chat-form" id="chat-form"><label class="sr-only" for="chat-input">Ваш вопрос</label><input id="chat-input" name="message" placeholder="Напишите или надиктуйте ваш вопрос" maxlength="600" autocomplete="off" required><button id="send" type="submit">Отправить</button></form>
+<p style="font-size:11px;line-height:1.35;margin:5px 16px 12px;color:inherit;opacity:.8">Отправляя вопрос, вы соглашаетесь на его обработку ИИ через Timeweb AI Gateway. Не вводите личные данные и пароли.</p>
 </dialog>
 <dialog id="notice" aria-labelledby="notice-title"><div class="notice-body"><h2 id="notice-title"></h2><p id="notice-text"></p><button type="button" data-close>Закрыть</button></div></dialog>
 <dialog id="callback-dialog" aria-labelledby="callback-title"><div class="chat-head"><div><strong id="callback-title">Мы вам перезвоним</strong><small>Поможем подобрать подходящий тариф, ответим на вопросы и обсудим подключение вашего объекта.</small></div><button type="button" class="close" data-close aria-label="Закрыть форму">×</button></div><form id="callback-form" class="callback-form"><p class="preview-note" id="callback-mode">Предпросмотр: используйте только тестовые данные. Реальная заявка не будет отправлена.</p><label for="cb-name">Ваше имя</label><input id="cb-name" name="name" required maxlength="80" autocomplete="off" placeholder="Как к вам обращаться?"><label for="cb-phone">Номер телефона</label><input id="cb-phone" name="phone" type="tel" required maxlength="24" autocomplete="off" placeholder="+7 (___) ___-__-__"><label for="cb-audience">Вы являетесь</label><select id="cb-audience" name="audience" required><option value="">Выберите</option><option value="customer">Заказчиком ремонта</option><option value="foreman">Прорабом или представителем бригады</option><option value="company">Представителем малой или средней строительной компании</option><option value="enterprise">Представителем крупной строительной организации</option></select><label for="cb-comment">Комментарий или вопрос (необязательно)</label><textarea id="cb-comment" name="comment" maxlength="500" rows="3" placeholder="Расскажите о вашей задаче"></textarea><label class="check-label"><input id="cb-consent" name="consent" type="checkbox" required><span id="consent-text">Подтверждаю, что данные тестовые</span></label><a id="callback-privacy" hidden>Политика обработки персональных данных</a><button class="action" type="submit" id="cb-send">Проверить форму</button><p id="cb-result" role="status" aria-live="polite"></p></form></dialog>
@@ -131,7 +132,7 @@ function resolve(message,kb){const blocked=guard(message);if(blocked)return {...
 
 const CONFIG={routes:{app:''},shareUrl:'https://mirvixstroycontrol.ru/',telegramUrl:'',privacyUrl:'',release:false,apiBase:''};
 const $=id=>document.getElementById(id),chat=$('mira-dialog'),notice=$('notice'),input=$('chat-input'),send=$('send'),log=$('chat-log'),callback=$('callback-dialog');
-const KB=JSON.parse($('mira-kb').textContent);let pending=false,callbackPending=false,configReady=false;let miraSession, miraConsent=false;const MIRA_ENDPOINT='https://chistocrym-wq-mirvix-mira-backend-34f3.twc1.net/api/site/mira/chat';
+const KB=JSON.parse($('mira-kb').textContent);let pending=false,callbackPending=false,configReady=false;let miraSession;const MIRA_ENDPOINT='https://chistocrym-wq-mirvix-mira-backend-34f3.twc1.net/api/site/mira/chat';
 const miraOfficialSite=location.protocol==='https:'&&['mirvixstroycontrol.ru','www.mirvixstroycontrol.ru'].includes(location.hostname);
 const isHTTP=/^https?:$/.test(location.protocol);
 function showNotice(title,message){$('notice-title').textContent=title;$('notice-text').textContent=message;if(!notice.open)notice.showModal();}
@@ -147,27 +148,55 @@ if(CONFIG.privacyUrl){for(const id of ['privacy-link','callback-privacy']){$(id)
 if(CONFIG.release){$('preview-ribbon').hidden=true;$('callback-mode').textContent="Оставьте контактные данные, и наш специалист свяжется с вами в рабочее время.";$('consent-text').textContent='Согласен на обработку персональных данных для обратного звонка';$('cb-send').textContent='Заказать обратный звонок';}}
 if(isHTTP)fetch('/api/public/config',{cache:'no-store',signal:AbortSignal.timeout(3000)}).then(r=>r.ok?r.json():null).then(applyConfig).catch(()=>{});
 $('mira-launch').addEventListener('click',openMira);for(const b of document.querySelectorAll('[data-mira]'))b.addEventListener('click',openMira);
-async function ask(message){if(pending||!message.trim())return;pending=true;send.disabled=true;input.value='';appendBubble(message,'user');const wait=appendBubble('Ищу ответ в базе знаний…','system');let result;try{if(miraOfficialSite){
-  if(!miraConsent){
-    if(!window.confirm('Для интеллектуальной консультации ваш обезличенный вопрос может быть передан в AI Gateway Timeweb. Не вводите личные данные, адреса, контакты, пароли и платёжные сведения. Продолжить?')){
-      result=resolve(message,KB);result.answer='Ответ из справочника сайта (без передачи вопроса в ИИ):\n\n'+result.answer;
-    }else miraConsent=true;
-  }
-  if(miraConsent&&!result){
-    try{
-      const payload={message,consent:true,...(miraSession?{session_id:miraSession}:{})};
-      const r=await fetch(MIRA_ENDPOINT,{method:'POST',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(27000)});
-      if(r.status===409){miraSession=undefined;wait.textContent='Предыдущая сессия завершена. Повторите вопрос. Незавершённую смету нужно начать заново.';input.value=message;return;}
-      if(!r.ok)throw Error('AI unavailable');
-      result=await r.json();
-      if(typeof result.answer!=='string'||!result.answer.trim())throw Error('Invalid answer');
-      if(typeof result.session_id==='string'&&/^[a-f0-9]{64}$/.test(result.session_id))miraSession=result.session_id;
-    }catch{
-      if(miraSession){wait.textContent='Интеллектуальный режим временно недоступен. Повторите вопрос или начните новую тему после восстановления связи.';input.value=message;return;}
-      result=resolve(message,KB);result.answer='Сейчас интеллектуальный режим недоступен. Ответ из справочника сайта:\n\n'+result.answer;
-    }
-  }
-}else result=resolve(message,KB);wait.remove();appendBubble((!CONFIG.release&&result.answer_status==='knowledge_base'?'Условия планируемого запуска. ':'')+result.answer,'assistant');if(Array.isArray(result.sources)&&result.sources.length){const src=document.createElement('div');src.className='chat-suggestions';for(const item of result.sources.slice(0,8)){try{if(!item||typeof item.url!=='string')continue;const u=new URL(item.url);if(u.protocol!=='https:'||u.username||u.password)continue;const a=document.createElement('a');a.className='detail-link';a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=typeof item.title==='string'?item.title:'Источник';src.append(a);}catch{}}if(src.children.length)log.append(src);}if(result.suggestions?.length){const d=document.createElement('div');d.className='chat-suggestions';for(const s of result.suggestions){const b=document.createElement('button');b.type='button';b.textContent=s.question;b.onclick=()=>draftQuestion(s.question);d.append(b);}log.append(d);}if(result.answer_status==='unknown'||result.answer_status==='insufficient_evidence'){const d=document.createElement('div');d.className='chat-suggestions';const b=document.createElement('button');b.type='button';b.textContent='Как связаться со специалистом?';b.onclick=()=>draftQuestion('Что делать, если Мира не смогла ответить?');d.append(b);const a=document.createElement('a');a.className='detail-link';a.href='mailto:mirvixstroy@mail.ru?subject=MIRVIX%20Stroycontrol';a.textContent='Написать в поддержку';d.append(a);log.append(d);}log.scrollTop=log.scrollHeight;}catch(e){wait.textContent="Не удалось получить ответ. Попробуйте ещё раз или свяжитесь с нами по телефону +7 960 253-79-79.";input.value=message;}finally{pending=false;send.disabled=false;if(chat.open)input.focus();}}
+function friendlyFallback(message){
+ const q=message.toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9\s]/giu,' ').replace(/\s+/g,' ').trim();
+ const short={
+ 'сколько стоит приложение':'У нас три тарифа:\n• Контроль — 10 000 ₽/мес.\n• Контроль и безопасность — 15 000 ₽/мес.\n• Контроль и снабжение — 20 000 ₽/мес.\n\nПервая камера включена в стоимость. Вы планируете ремонт квартиры или дома?',
+ 'что бесплатно для прорабов':'Конечно! Для прорабов предусмотрен бесплатный базовый кабинет, четыре самостоятельные предварительные сметы и до десяти пересчётов за 30 дней. На оплаченных объектах работа прораба в пределах его прав тоже бесплатна.',
+ 'как составить смету ремонта':'Конечно, помогу! Для предварительной сметы нужны виды работ, объёмы и ориентировочные расценки. Сейчас не получается начать онлайн-расчёт. Попробуйте чуть позже. Вам не нужно искать цены самостоятельно.',
+ 'можно проверить готовую смету':'Да, конечно. Начните со сверки объёмов, стоимости каждой позиции и итоговых сумм. Онлайн-проверка сейчас недоступна.',
+ 'мира сравнит цены работ в санкт петербурге':'Можно сравнить предложения по одинаковому виду работ, объёму и составу услуги. Автоматический поиск свежих цен пока не подключён.',
+ 'как контролировать ремонт':'Начните с согласованной сметы, графика и этапов приёмки. Сверяйте закупки, объёмы и оплаты. Скрытые работы важно проверять до их закрытия. На каком этапе сейчас ваш ремонт?',
+ 'как работают камеры':'Мы подбираем камеры под объект. Аренда первой камеры, доставка, настройка и базовый интернет входят в подписку. Камеры предназначены для удалённого наблюдения, но не заменяют проверку скрытых работ.',
+ 'как контролируются материалы':'На тарифе «Контроль и снабжение» предусмотрен учёт поступления, расхода, возврата и остатков материалов. Видимые перемещения нужно сверять с документами и фактическими остатками.',
+ 'как подключиться':'Поможем подобрать тариф для вашего объекта в Санкт-Петербурге. Позвоните +7 960 253-79-79 или напишите на mirvixstroy@mail.ru.'
+ };
+ if(Object.hasOwn(short,q))return {answer:short[q],answer_status:'website_reference',suggestions:[]};
+ const result=resolve(message,KB);return {...result,suggestions:[]};
+}
+function cleanMiraAnswer(answer){
+ return answer.replace(/^(?:Условия планируемого запуска\.\s*)+/u,'').replace(/(?:\n\n)?По опубликованной информации MIRVIX\. Функции, обозначенные как планируемые, ещё не считаются запущенными\./gu,'').replace(/(?:Сейчас интеллектуальный режим недоступен\. )?Ответ из справочника сайта(?: \(без передачи вопроса в ИИ\))?:\s*/gu,'').trim();
+}
+async function ask(message){
+ if(pending||!message.trim())return;
+ pending=true;send.disabled=true;input.value='';appendBubble(message,'user');
+ const wait=appendBubble('Одну минуту…','system');
+ let result;
+ try{
+  if(miraOfficialSite){
+   try{
+    const payload={message,consent:true,...(miraSession?{session_id:miraSession}:{})};
+    const r=await fetch(MIRA_ENDPOINT,{method:'POST',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(27000)});
+    if(r.status===409){miraSession=undefined;wait.textContent='Давайте начнём заново. Повторите, пожалуйста, ваш вопрос.';input.value=message;return;}
+    if(!r.ok)throw Error('AI unavailable');
+    result=await r.json();
+    if(typeof result.answer!=='string'||!result.answer.trim())throw Error('Invalid answer');
+    if(typeof result.session_id==='string'&&/^[a-f0-9]{64}$/.test(result.session_id))miraSession=result.session_id;
+   }catch{
+    if(miraSession){wait.textContent='Не получилось ответить. Попробуйте ещё раз, пожалуйста.';input.value=message;return;}
+    result=friendlyFallback(message);
+   }
+  }else result=friendlyFallback(message);
+  let answer=cleanMiraAnswer(result.answer);
+  if(['website_reference','repair_reference','knowledge_base','calculation'].includes(result.answer_status)&&!answer.includes('?')&&!result.suggestions?.length)answer+='\n\nОстались ли у вас ещё вопросы?';
+  wait.remove();appendBubble(answer,'assistant');
+  // Keep the sources in the API response for auditing; never repeat the homepage link in chat.
+  if(Array.isArray(result.sources)){const external=result.sources.filter(item=>{try{return new URL(item.url).hostname!=='mirvixstroycontrol.ru'&&new URL(item.url).hostname!=='www.mirvixstroycontrol.ru';}catch{return false;}});if(external.length){const details=document.createElement('details');details.className='chat-suggestions';const title=document.createElement('summary');title.textContent='Подробнее об источниках';details.append(title);for(const item of external.slice(0,8)){try{const u=new URL(item.url);if(u.protocol!=='https:'||u.username||u.password)continue;const a=document.createElement('a');a.className='detail-link';a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=typeof item.title==='string'?item.title:'Источник';details.append(a);}catch{}}if(details.children.length>1)log.append(details);}}
+  if(result.answer_status==='draft_preview'&&Array.isArray(result.suggestions)&&result.suggestions.length){const d=document.createElement('div');d.className='chat-suggestions';for(const s of result.suggestions){if(typeof s.question!=='string')continue;const b=document.createElement('button');b.type='button';b.textContent=s.question;b.onclick=()=>ask(s.question);d.append(b);}if(d.children.length)log.append(d);}
+  log.scrollTop=log.scrollHeight;
+ }catch{wait.textContent='Не получилось ответить. Попробуйте ещё раз или позвоните нам: +7 960 253-79-79.';input.value=message;}
+ finally{pending=false;send.disabled=false;if(chat.open)input.focus();}
+}
 $('chat-form').addEventListener('submit',e=>{e.preventDefault();ask(input.value.trim());});for(const b of document.querySelectorAll('[data-question]'))b.addEventListener('click',()=>draftQuestion(b.dataset.question));
 for(const b of document.querySelectorAll('[data-close]'))b.addEventListener('click',()=>b.closest('dialog').close());for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}});
 for(const el of document.querySelectorAll('[data-route="app"]'))el.addEventListener('click',()=>{if(CONFIG.release&&CONFIG.routes.app){location.assign(CONFIG.routes.app);return;}showNotice('Открыть приложение','Адрес личного кабинета ещё не подключён к этой версии сайта. После проверки приложения кнопка откроет его. Для консультации: +7 960 253-79-79.');});
